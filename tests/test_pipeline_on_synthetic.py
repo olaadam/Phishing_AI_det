@@ -31,6 +31,15 @@ def isolated_data_dir(tmp_path, monkeypatch):
 
 
 @pytest.fixture
+def isolated_email_data_dir(tmp_path, monkeypatch):
+    raw = tmp_path / "data" / "raw" / "phishing_emails.csv"
+    prepared = tmp_path / "data" / "prepared_emails.csv"
+    monkeypatch.setattr(load_prepare_data, "RAW_EMAIL_DATA_PATH", raw)
+    monkeypatch.setattr(load_prepare_data, "PREPARED_EMAIL_DATA_PATH", prepared)
+    return raw, prepared
+
+
+@pytest.fixture
 def fake_kaggle(tmp_path, monkeypatch):
     """Podmienia kagglehub.dataset_download na katalog z plikami CSV. Zwraca (katalog, lista wywołań)."""
     download_dir = tmp_path / "kaggle_download"
@@ -45,10 +54,47 @@ def fake_kaggle(tmp_path, monkeypatch):
     return download_dir, calls
 
 
+def _synthetic_emails(labels):
+    rows = []
+    for index, label in enumerate(labels):
+        if label:
+            text = (
+                f"Urgent account verification required. Confirm your password "
+                f"at https://secure-example-{index}.com/login."
+            )
+            category = "Phishing Email"
+        else:
+            text = (
+                f"Team meeting notes for project update number {index}. "
+                "Please review the agenda before our weekly meeting."
+            )
+            category = "Safe Email"
+        rows.append({"Email Text": text, "Email Type": category})
+    return pd.DataFrame(rows)
+
+
 def _assert_labels_match(prepared, synthetic_df):
     expected = synthetic_df.set_index("url")["is_phishing"]
     assert len(prepared) == len(synthetic_df)
     assert (prepared.set_index("URL")["is_phishing"] == expected.loc[prepared["URL"]]).all()
+
+
+def test_email_download_prepare_and_cache(isolated_email_data_dir, fake_kaggle):
+    download_dir, _ = fake_kaggle
+    _, calls = fake_kaggle
+    labels = [0, 1] * 40
+    _synthetic_emails(labels).to_csv(download_dir / "Phishing_Email.csv", index=False)
+
+    prepared = load_prepare_data.load_and_preprocess_email_dataset()
+
+    assert calls == [load_prepare_data.KAGGLE_EMAIL_DATASET]
+    assert list(prepared.columns) == ["email_text", "is_phishing"]
+    assert prepared["is_phishing"].tolist() == labels
+    assert isolated_email_data_dir[1].exists()
+
+    cached = load_prepare_data.load_and_preprocess_email_dataset()
+    assert calls == [load_prepare_data.KAGGLE_EMAIL_DATASET]
+    pd.testing.assert_frame_equal(prepared, cached, check_dtype=False)
 
 
 def test_download_prepare_and_cache(synthetic_df, isolated_data_dir, fake_kaggle):
@@ -163,6 +209,9 @@ def test_main_py_runs_end_to_end(synthetic_df, tmp_path):
     raw_path = tmp_path / "data" / "raw" / "phishing_urls.csv"
     raw_path.parent.mkdir(parents=True)
     to_phiusiil_format(synthetic_df).to_csv(raw_path, index=False)
+    email_raw_path = tmp_path / "data" / "raw" / "phishing_emails.csv"
+    labels = synthetic_df["is_phishing"].tolist()
+    _synthetic_emails(labels).to_csv(email_raw_path, index=False)
 
     env = {**os.environ, "MPLBACKEND": "Agg"}
     result = subprocess.run(
@@ -172,13 +221,16 @@ def test_main_py_runs_end_to_end(synthetic_df, tmp_path):
     assert (tmp_path / "data" / "prepared_urls.csv").exists()
 
     assert re.search(r"Train: 60\.0% \| Val: 10\.0% \| Test: 30\.0%", result.stdout), result.stdout
+    assert re.search(
+        r"E-maile — Train: 60\.0% \| Val: 10\.0% \| Test: 30\.0%", result.stdout
+    ), result.stdout
     assert "Wyuczone słowa:" in result.stdout
 
     f1_scores = [float(x) for x in re.findall(r"F1 Score: ([0-9.]+)", result.stdout)]
     fprs = [float(x) for x in re.findall(r"False Positive Rate \(FPR\): ([0-9.]+)", result.stdout)]
-    # 2 modele x 2 zbiory (walidacyjny, testowy)
-    assert len(f1_scores) == 4, result.stdout
-    assert len(fprs) == 4, result.stdout
+    # 2 modele x 2 rodzaje danych x 2 zbiory (walidacyjny, testowy)
+    assert len(f1_scores) == 8, result.stdout
+    assert len(fprs) == 8, result.stdout
     assert all(0.0 <= v <= 1.0 for v in f1_scores + fprs)
 
     # Test poprawności pipeline'u, a nie jakości modelu: przy pomieszanych etykietach

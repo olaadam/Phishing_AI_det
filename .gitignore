@@ -1,3 +1,5 @@
 .venv/
 __pycache__/
 .pytest_cache/
+data/raw/phishing_emails.csv
+data/prepared_emails.csv

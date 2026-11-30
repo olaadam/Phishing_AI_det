@@ -1,17 +1,19 @@
 # ZTKiK_phishing
 
-Wykrywanie ataków phishingowych i złośliwych URL-i za pomocą TF-IDF i Naive Bayes
-(dla porównania także liniowy SVM). Model patrzy wyłącznie na tekst adresu URL,
-nie pobiera stron.
+Wykrywanie phishingowych URL-i i treści e-maili za pomocą TF-IDF oraz Naive Bayes
+i liniowego SVM. Klasyfikatory działają osobno dla URL-i i wiadomości; nie pobierają
+stron ani nie otwierają linków.
 
 ## Zawartość repo
 
 | Ścieżka | Co to jest |
 |---|---|
-| `load_prepare_data.py` | Pobiera dataset PhiUSIIL z Kaggle (tylko gdy nie ma lokalnej kopii), czyści go, ujednolica etykiety i liczy cechy strukturalne URL-i. Wynik zapisuje do `data/prepared_urls.csv`. |
-| `main.py` | Eksperyment: wczytuje przygotowane dane przez `load_prepare_data.py`, dzieli je, buduje cechy, trenuje Naive Bayes i LinearSVC, wypisuje metryki i rysuje macierze pomyłek. |
+| `load_prepare_data.py` | Pobiera dane URL-i i e-maili z Kaggle (tylko gdy brakuje lokalnych kopii), czyści je i zapisuje osobne zbiory przygotowane. |
+| `main.py` | Trenuje Naive Bayes i LinearSVC osobno dla URL-i oraz e-maili, wypisuje metryki i rysuje macierze pomyłek. |
 | `data/raw/phishing_urls.csv` | Surowa kopia datasetu PhiUSIIL (235 795 wierszy, 55 kolumn). Jest w repo. |
 | `data/prepared_urls.csv` | Przygotowane dane (235 370 wierszy, 9 kolumn). Jest w repo. |
+| `data/raw/phishing_emails.csv` | Lokalny cache zbioru Kaggle `subhajournal/phishingemails`, pobierany przy pierwszym uruchomieniu, jeśli go brakuje. |
+| `data/prepared_emails.csv` | Oczyszczona treść wiadomości i etykieta `is_phishing`; tworzona lokalnie. |
 | `tests/synthetic_urls.py` | Generator syntetycznych URL-i (legalnych i phishingowych) do testów i demo. |
 | `tests/test_synthetic_urls.py` | Testy generatora. |
 | `tests/test_pipeline_on_synthetic.py` | Testy `load_prepare_data.py` i `main.py` na danych syntetycznych. |
@@ -47,9 +49,9 @@ Dalsze komendy zakładają aktywne środowisko i uruchamianie z katalogu główn
 python main.py
 ```
 
-To wystarczy. `main.py` sam woła `load_prepare_data.py`, więc nie trzeba niczego
-uruchamiać wcześniej. Pełny przebieg na 235 tys. URL-i trwa około 20 s. Na końcu
-otwiera się okno z macierzami pomyłek. Program kończy się po jego zamknięciu.
+To wystarczy. `main.py` sam przygotowuje brakujące zbiory. Przy pierwszym uruchomieniu
+bez lokalnych danych pobiera osobno URL-e i e-maile przez `kagglehub`; dostęp do Kaggle
+może wymagać tokenu API. Po zakończeniu otwiera okno z macierzami pomyłek.
 
 Bez okna (np. przez SSH albo w CI):
 
@@ -57,7 +59,7 @@ Bez okna (np. przez SSH albo w CI):
 MPLBACKEND=Agg python main.py
 ```
 
-Samo przygotowanie danych, bez trenowania:
+Samo przygotowanie obu zbiorów, bez trenowania:
 
 ```bash
 python load_prepare_data.py
@@ -107,21 +109,39 @@ Po przygotowaniu: 134 850 URL-i legalnych i 100 520 phishingowych.
 `data/raw/phishing_urls.csv`, usuń `data/prepared_urls.csv`. Bez tego zmiany nie zostaną użyte,
 bo pierwszy krok zwraca stary plik.
 
-### 3.2 `main.py`: trening i ocena
+### 3.2 Dane e-mailowe
 
-1. **Podział danych** ze stratyfikacją po `is_phishing` (`random_state=42`):
+`load_and_preprocess_email_dataset()` pobiera zbiór
+[`subhajournal/phishingemails`](https://www.kaggle.com/datasets/subhajournal/phishingemails)
+(licencja Kaggle: GNU LGPL 3.0) tylko wtedy, gdy brakuje `data/raw/phishing_emails.csv`.
+Rozpoznaje kolumny treści (m.in. `Email Text`) i etykiety (m.in. `Email Type`),
+normalizuje etykiety `Phishing Email` → **1** oraz `Safe Email` → **0**, usuwa puste
+wiadomości i duplikaty oraz zapisuje `data/prepared_emails.csv` z kolumnami
+`email_text` i `is_phishing`. Inne nieznane etykiety są odrzucane; brak jednej z klas
+kończy się czytelnym błędem.
+
+Surowy i przygotowany zbiór e-maili są lokalnym cache'em i nie są dodawane do repozytorium.
+Jeśli zmienisz źródło lub sposób przygotowania, usuń oba pliki cache e-maili.
+
+### 3.3 `main.py`: trening i ocena
+
+URL-e i e-maile są dzielone i klasyfikowane osobno — to dwa zadania, nie jeden wspólny
+model. Dla e-maili wejściem jest pełna treść tekstowa wiadomości; nie są analizowane
+załączniki ani metadane SMTP/nagłówki transportowe.
+
+1. **Podział każdego zbioru** ze stratyfikacją po `is_phishing` (`random_state=42`):
    najpierw 30% na test, potem z reszty 1/7 na walidację, co daje
-   **60% trening / 10% walidacja / 30% test**. Proporcje są wypisywane na początku.
-2. **Wyuczone słowa kluczowe** (tylko na zbiorze treningowym):
+   **60% trening / 10% walidacja / 30% test**.
+2. **URL-e:** wyuczone słowa kluczowe (tylko na zbiorze treningowym):
    - `CountVectorizer` wycina z URL-i słowa z co najmniej 3 liter, występujące w ≥ 20 URL-ach;
    - dla każdego słowa liczony jest test chi² względem etykiety;
    - zostają słowa częstsze w phishingu niż w legalnych URL-ach, z nich 50 o najwyższym chi².
      Pierwsze 15 jest wypisywane, np. `http, web, app, firebaseapp, html, php, ipfs, ...`.
-3. **Cechy słów kluczowych** dla każdego URL-a:
+3. **URL-e:** cechy słów kluczowych dla każdego URL-a:
    - suma wystąpień słów z listy ręcznej `DEFAULT_KEYWORDS` (`login`, `verify`, `paypal`, ...);
    - suma wystąpień słów wyuczonych;
    - liczba różnych słów z obu list, które pojawiają się w URL-u.
-4. **Macierz cech**:
+4. **URL-e — macierz cech**:
    - TF-IDF na n-gramach znakowych 2–4 (max 5000 cech);
    - 7 cech strukturalnych z `load_prepare_data.py` i 3 cechy słów kluczowych,
      przeskalowane `MinMaxScaler` do [0, 1].
@@ -129,27 +149,31 @@ bo pierwszy krok zwraca stary plik.
    TF-IDF i skaler są dopasowywane tylko na treningu. Walidacja i test używają `transform`,
    a wartości cech liczbowych są przycinane do [0, 1], bo `MultinomialNB` nie przyjmuje
    wartości ujemnych.
-5. **Modele**: `MultinomialNB` oraz `LinearSVC(dual=False, max_iter=10000)`.
-6. **Metryki** dla każdego modelu na walidacji i teście. Klasa pozytywna to **phishing (1)**:
+5. **E-maile:** TF-IDF na słowach i dwuwyrazowych n-gramach (maks. 20 000 cech);
+   wektoryzator jest dopasowywany wyłącznie na danych treningowych.
+6. **Modele dla obu zadań**: `MultinomialNB` oraz `LinearSVC(dual=False, max_iter=10000)`.
+7. **Metryki** dla każdego modelu na walidacji i teście. Klasa pozytywna to **phishing (1)**:
    - F1 dla klasy phishing;
-   - FPR = FP / (FP + TN), czyli odsetek legalnych URL-i oznaczonych jako phishing;
+   - FPR = FP / (FP + TN), czyli odsetek legalnych URL-i lub e-maili oznaczonych jako phishing;
    - pełny `classification_report`.
-7. **Wykres**: macierze pomyłek obu modeli na zbiorze testowym (TN/FP/FN/TP z liczbami i %).
+8. **Wykres**: cztery macierze pomyłek dla testów URL-i i e-maili (TN/FP/FN/TP z liczbami i %).
 
 Wyniki na prawdziwych danych (zbiór testowy):
 
-| Model | F1 | FPR |
-|---|---|---|
-| Naive Bayes | 0.9816 | 0.0068 |
-| LinearSVC | 0.9974 | 0.0001 |
+| Rodzaj danych | Model | F1 | FPR |
+|---|---|---|---|
+| URL | Naive Bayes | 0.9817 | 0.0068 |
+| URL | LinearSVC | 0.9974 | 0.0001 |
+| E-mail | Naive Bayes | 0.9658 | 0.0100 |
+| E-mail | LinearSVC | 0.9794 | 0.0124 |
 
 ## 4. Testy
 
 Testy nie potrzebują internetu ani konta Kaggle i nie zmieniają plików w `data/`.
-Wszystkie dane generuje `tests/synthetic_urls.py`.
+Używają URL-i z `tests/synthetic_urls.py` oraz syntetycznych treści e-maili.
 
 ```bash
-pytest                                       # wszystkie testy (24, kilka sekund)
+pytest                                       # wszystkie testy
 pytest -v                                    # z nazwami testów
 pytest tests/test_synthetic_urls.py          # tylko generator
 pytest tests/test_pipeline_on_synthetic.py   # tylko load_prepare_data.py i main.py
@@ -169,12 +193,12 @@ Sprawdzają:
 
 ### Testy pipeline'u (`test_pipeline_on_synthetic.py`)
 
-W testach `load_prepare_data.py` ścieżki `RAW_DATA_PATH` i `PREPARED_DATA_PATH` są
-przekierowane do katalogu tymczasowego, a `kagglehub.dataset_download` jest podmienione
-na katalog z syntetycznym CSV:
+W testach `load_prepare_data.py` ścieżki cache URL-i i e-maili są przekierowane do katalogu
+tymczasowego, a `kagglehub.dataset_download` jest podmienione na katalog z syntetycznymi CSV:
 
 | Test | Co sprawdza |
 |---|---|
+| `test_email_download_prepare_and_cache` | Pobranie (zamockowane) CSV e-maili, mapowanie etykiet `Safe Email`/`Phishing Email`, zapis przygotowanego cache. |
 | `test_download_prepare_and_cache` | Bez plików lokalnych następuje pobranie (dokładnie raz, z właściwą nazwą datasetu). Plik CSV bez kolumny etykiety jest pomijany. Oba pliki cache są zapisane, kolumny się zgadzają, a etykiety PhiUSIIL są poprawnie odwrócone (`label 0` → `is_phishing 1`). |
 | `test_structural_features_match_techniques` | Cechy pasują do technik z generatora: `ip_host` → `has_ip=1`, `at_sign` → `num_at≥1`, `real_bank` → `has_https=1`, a długość i liczba kropek są policzone poprawnie. |
 | `test_good_bad_labels_are_supported` | Etykiety tekstowe `good`/`bad` też są mapowane na 0/1. |
@@ -182,7 +206,7 @@ na katalog z syntetycznym CSV:
 | `test_existing_raw_file_skips_download` | Gdy jest `data/raw/phishing_urls.csv`, nic nie jest pobierane. |
 | `test_existing_prepared_file_is_used_as_is` | Gdy jest `data/prepared_urls.csv`, jest zwracany bez pobierania i bez surowego pliku. |
 | `test_prepared_file_with_missing_columns_is_rejected` | Niekompletny `prepared_urls.csv` daje `ValueError`. |
-| `test_main_py_runs_end_to_end` | Kopiuje `main.py` i `load_prepare_data.py` do katalogu tymczasowego, wkłada tam syntetyczny `data/raw/phishing_urls.csv` i uruchamia `main.py` jako osobny proces z `MPLBACKEND=Agg`. Sprawdza kod wyjścia 0, zapis `prepared_urls.csv`, podział 60/10/30, wypisanie wyuczonych słów, 4 wartości F1 i 4 FPR w [0, 1] oraz F1 > 0.9. |
+| `test_main_py_runs_end_to_end` | Kopiuje kod do katalogu tymczasowego, wkłada syntetyczne CSV URL-i i e-maili, uruchamia `main.py` z `MPLBACKEND=Agg`. Sprawdza kod wyjścia 0, podziały 60/10/30, wypisanie wyuczonych słów, 8 wartości F1 i 8 FPR w [0, 1] oraz F1 > 0.9. |
 
 Próg F1 > 0.9 ma wyłapać zepsuty pipeline (np. pomieszane etykiety dałyby F1 około 0.5).
 Wynik na danych syntetycznych (F1 ~0.99) nie dowodzi spełnienia kryterium

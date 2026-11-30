@@ -9,7 +9,7 @@ from sklearn.naive_bayes import MultinomialNB
 from sklearn.preprocessing import MinMaxScaler
 from sklearn.svm import LinearSVC
 
-from load_prepare_data import load_and_preprocess_dataset
+from load_prepare_data import load_and_preprocess_dataset, load_and_preprocess_email_dataset
 
 
 # Wczytanie przygotowanych danych i podział na trening, walidację oraz test.
@@ -135,15 +135,64 @@ print_metrics(y_val, y_pred_svm_val, "SVC", "Walidacyjny (10%)")
 print_metrics(y_test, y_pred_nb_test, "Naive Bayes", "Testowy (30%)")
 print_metrics(y_test, y_pred_svm_test, "SVC", "Testowy (30%)")
 
+# Osobny klasyfikator treści e-maili; zbiór URL-i pozostaje niezależny.
+email_df = load_and_preprocess_email_dataset()
+email_trainval, email_test = train_test_split(
+    email_df, test_size=0.30, random_state=42, stratify=email_df["is_phishing"]
+)
+email_train, email_val = train_test_split(
+    email_trainval,
+    test_size=1 / 7,
+    random_state=42,
+    stratify=email_trainval["is_phishing"],
+)
+
+print(
+    f"E-maile — Train: {len(email_train)/len(email_df):.1%} | "
+    f"Val: {len(email_val)/len(email_df):.1%} | Test: {len(email_test)/len(email_df):.1%}"
+)
+
+email_vectorizer = TfidfVectorizer(
+    analyzer="word",
+    ngram_range=(1, 2),
+    max_features=20000,
+    min_df=2,
+    stop_words="english",
+    sublinear_tf=True,
+)
+X_email_train = email_vectorizer.fit_transform(email_train["email_text"])
+X_email_val = email_vectorizer.transform(email_val["email_text"])
+X_email_test = email_vectorizer.transform(email_test["email_text"])
+y_email_train = email_train["is_phishing"].to_numpy()
+y_email_val = email_val["is_phishing"].to_numpy()
+y_email_test = email_test["is_phishing"].to_numpy()
+
+email_nb_model = MultinomialNB()
+email_nb_model.fit(X_email_train, y_email_train)
+y_email_nb_val = email_nb_model.predict(X_email_val)
+y_email_nb_test = email_nb_model.predict(X_email_test)
+
+email_svm_model = LinearSVC(random_state=42, max_iter=10000, dual=False)
+email_svm_model.fit(X_email_train, y_email_train)
+y_email_svm_val = email_svm_model.predict(X_email_val)
+y_email_svm_test = email_svm_model.predict(X_email_test)
+
+print_metrics(y_email_val, y_email_nb_val, "Naive Bayes", "E-maile — walidacyjny (10%)")
+print_metrics(y_email_val, y_email_svm_val, "SVC", "E-maile — walidacyjny (10%)")
+print_metrics(y_email_test, y_email_nb_test, "Naive Bayes", "E-maile — testowy (30%)")
+print_metrics(y_email_test, y_email_svm_test, "SVC", "E-maile — testowy (30%)")
+
 test_confusion_matrices = [
-    ("Naive Bayes", confusion_matrix(y_test, y_pred_nb_test, labels=[0, 1])),
-    ("SVC", confusion_matrix(y_test, y_pred_svm_test, labels=[0, 1])),
+    ("URL — Naive Bayes", confusion_matrix(y_test, y_pred_nb_test, labels=[0, 1])),
+    ("URL — SVC", confusion_matrix(y_test, y_pred_svm_test, labels=[0, 1])),
+    ("E-mail — Naive Bayes", confusion_matrix(y_email_test, y_email_nb_test, labels=[0, 1])),
+    ("E-mail — SVC", confusion_matrix(y_email_test, y_email_svm_test, labels=[0, 1])),
 ]
 
-fig, axes = plt.subplots(1, 2, figsize=(12, 5.5), constrained_layout=True)
-fig.suptitle("Macierze pomyłek — zbiór testowy", fontsize=16, fontweight="bold")
-for ax, (title, cm) in zip(axes, test_confusion_matrices):
-    image = ax.imshow(cm, cmap="Blues")
+fig, axes = plt.subplots(2, 2, figsize=(12, 11), constrained_layout=True)
+fig.suptitle("Macierze pomyłek — zbiory testowe", fontsize=16, fontweight="bold")
+for ax, (title, cm) in zip(axes.flat, test_confusion_matrices):
+    ax.imshow(cm, cmap="Blues")
     ax.set(
         title=title,
         xticks=[0, 1],
