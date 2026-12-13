@@ -1,0 +1,172 @@
+{
+  "urls": {
+    "test": {
+      "Naive Bayes": {
+        "f1": 0.9448601050142051,
+        "fpr": 0.010223213906964512,
+        "precision": 0.963447188011891,
+        "recall": 0.926976622012083,
+        "tn": 116664,
+        "fp": 1205,
+        "fn": 2502,
+        "tp": 31761
+      },
+      "LinearSVC": {
+        "f1": 0.966666173927183,
+        "fpr": 0.00584547251609838,
+        "precision": 0.9793626070808124,
+        "recall": 0.9542947202521671,
+        "tn": 117180,
+        "fp": 689,
+        "fn": 1566,
+        "tp": 32697
+      }
+    },
+    "threat_model": [
+      {
+        "is_phishing": 0,
+        "technique": "faker_generic",
+        "Naive Bayes": 0.1497175141242938,
+        "LinearSVC": 0.19868173258003766
+      },
+      {
+        "is_phishing": 0,
+        "technique": "real_bank",
+        "Naive Bayes": 0.7121535181236673,
+        "LinearSVC": 0.7846481876332623
+      },
+      {
+        "is_phishing": 1,
+        "technique": "at_sign",
+        "Naive Bayes": 0.996,
+        "LinearSVC": 0.996
+      },
+      {
+        "is_phishing": 1,
+        "technique": "combosquat",
+        "Naive Bayes": 0.996,
+        "LinearSVC": 0.992
+      },
+      {
+        "is_phishing": 1,
+        "technique": "free_hosting",
+        "Naive Bayes": 0.944,
+        "LinearSVC": 0.972
+      },
+      {
+        "is_phishing": 1,
+        "technique": "homoglyph",
+        "Naive Bayes": 0.984,
+        "LinearSVC": 0.984
+      },
+      {
+        "is_phishing": 1,
+        "technique": "ip_host",
+        "Naive Bayes": 1.0,
+        "LinearSVC": 1.0
+      },
+      {
+        "is_phishing": 1,
+        "technique": "open_redirect",
+        "Naive Bayes": 1.0,
+        "LinearSVC": 1.0
+      },
+      {
+        "is_phishing": 1,
+        "technique": "subdomain_abuse",
+        "Naive Bayes": 0.988,
+        "LinearSVC": 0.996
+      },
+      {
+        "is_phishing": 1,
+        "technique": "typosquat",
+        "Naive Bayes": 0.996,
+        "LinearSVC": 0.984
+      }
+    ]
+  },
+  "emails": {
+    "test": {
+      "Naive Bayes": {
+        "f1": 0.9755846826008738,
+        "fpr": 0.009717582751290617,
+        "precision": 0.983419689119171,
+        "recall": 0.9678735339112697,
+        "tn": 3261,
+        "fp": 32,
+        "fn": 63,
+        "tp": 1898
+      },
+      "LinearSVC": {
+        "f1": 0.9811991869918699,
+        "fpr": 0.013361676283024598,
+        "precision": 0.9777215189873417,
+        "recall": 0.9847016828148903,
+        "tn": 3249,
+        "fp": 44,
+        "fn": 30,
+        "tp": 1931
+      }
+    }
+  },
+  "gateway": {
+    "weights": {
+      "text": 0.6134171172835514,
+      "link": 0.6674471855189564
+    },
+    "test": {
+      "tylko treść": {
+        "f1": 0.9811991869918699,
+        "fpr": 0.013361676283024598,
+        "precision": 0.9777215189873417,
+        "recall": 0.9847016828148903,
+        "tn": 3249,
+        "fp": 44,
+        "fn": 30,
+        "tp": 1931
+      },
+      "tylko linki": {
+        "f1": 0.008076728924785462,
+        "fpr": 0.0036440935317339812,
+        "precision": 0.4,
+        "recall": 0.00407955124936257,
+        "tn": 3281,
+        "fp": 12,
+        "fn": 1953,
+        "tp": 8
+      },
+      "bramka": {
+        "f1": 0.9528768549856809,
+        "fpr": 0.015183723048891588,
+        "precision": 0.973404255319149,
+        "recall": 0.9331973482916879,
+        "tn": 3243,
+        "fp": 50,
+        "fn": 131,
+        "tp": 1830
+      }
+    },
+    "scenarios": {
+      "legalny + link phishingowy (wykryć)": {
+        "tylko treść": 0.0225,
+        "tylko linki": 0.48,
+        "bramka": 0.595
+      },
+      "good-word attack (wykryć)": {
+        "tylko treść": 0.3957164711881693,
+        "tylko linki": 0.00407955124936257,
+        "bramka": 0.23661397246302907
+      },
+      "good-word attack + link phishingowy (wykryć)": {
+        "tylko treść": 0.40540540540540543,
+        "tylko linki": 0.4890362060173381,
+        "bramka": 0.8470168281489037
+      },
+      "legalny + link prawdziwego banku (fałszywy alarm)": {
+        "tylko treść": 0.0175,
+        "tylko linki": 0.0375,
+        "bramka": 0.10375
+      }
+    }
+  }
+}

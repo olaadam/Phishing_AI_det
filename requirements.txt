@@ -1,4 +1,6 @@
 pandas
 scikit-learn
+scipy
 kagglehub
 matplotlib
+Faker>=30

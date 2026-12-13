@@ -1,230 +1,194 @@
+"""Cały eksperyment: python main.py
+
+1. URL-e: cechy, strojenie NB i LinearSVC, wynik na teście, ataki z generatora (per technika).
+2. E-maile: TF-IDF, strojenie NB i LinearSVC, wynik na teście.
+3. Bramka: treść + linki w jednej decyzji, porównanie wariantów i scenariusze ataków.
+Wyniki trafiają do results/, wytrenowana bramka do models/gateway.joblib (dla demo.py).
+"""
+
+import json
+import random
+from pathlib import Path
+
+import matplotlib
 import numpy as np
-import matplotlib.pyplot as plt
-from scipy.sparse import csr_matrix, hstack
-from sklearn.feature_extraction.text import CountVectorizer, TfidfVectorizer
-from sklearn.feature_selection import chi2
-from sklearn.metrics import classification_report, confusion_matrix, f1_score
+import pandas as pd
+from sklearn.feature_extraction.text import CountVectorizer
+from sklearn.metrics import ConfusionMatrixDisplay
 from sklearn.model_selection import train_test_split
-from sklearn.naive_bayes import MultinomialNB
-from sklearn.preprocessing import MinMaxScaler
-from sklearn.svm import LinearSVC
 
-from load_prepare_data import load_and_preprocess_dataset, load_and_preprocess_email_dataset
+from features import UrlFeatures, email_vectorizer
+from gateway import save_gateway, train_gateway
+from load_prepare_data import load_emails, load_urls
+from model_tuning import NB_GRID, SVM_GRID, predict, select_threshold, tune
+from synthetic_urls import generate_dataset
 
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
 
-# Wczytanie przygotowanych danych i podział na trening, walidację oraz test.
-df = load_and_preprocess_dataset()
-df_trainval, df_test = train_test_split(
-    df, test_size=0.30, random_state=42, stratify=df["is_phishing"]
-)
-df_train, df_val = train_test_split(
-    df_trainval, test_size=1/7, random_state=42, stratify=df_trainval['is_phishing'])
-
-print(f"Train: {len(df_train)/len(df):.1%} | Val: {len(df_val)/len(df):.1%} | Test: {len(df_test)/len(df):.1%}")
-
-y_train = df_train["is_phishing"].to_numpy()
-y_val = df_val["is_phishing"].to_numpy()
-y_test = df_test["is_phishing"].to_numpy()
-
-X_text_train = df_train["URL"].to_numpy()
-X_text_val = df_val["URL"].to_numpy()
-X_text_test = df_test["URL"].to_numpy()
-
-DEFAULT_KEYWORDS = [
-    "login", "signin", "secure", "verify", "account", "update", "bank", "confirm",
-    "password", "webscr", "billing", "wallet", "support", "security", "paypal",
-    "ebay", "apple", "microsoft", "amazon", "alert", "suspend", "unlock",
-]
-EXTERNAL_KEYWORDS = DEFAULT_KEYWORDS
-
-# Słowa charakterystyczne dla phishingu
-token_vec = CountVectorizer(token_pattern=r"[a-zA-Z]{3,}", binary=True, min_df=20)
-X_tok_train = token_vec.fit_transform(X_text_train)
-chi_scores, _ = chi2(X_tok_train, y_train)
-chi_scores = np.nan_to_num(chi_scores)
-tokens = np.array(token_vec.get_feature_names_out())
-pos_rate = np.asarray(X_tok_train[y_train == 1].mean(axis=0)).ravel()
-neg_rate = np.asarray(X_tok_train[y_train == 0].mean(axis=0)).ravel()
-top_idx = np.argsort(-(chi_scores * (pos_rate > neg_rate)))[:50]
-LEARNED_KEYWORDS = tokens[top_idx].tolist()
-print("Wyuczone słowa:", LEARNED_KEYWORDS[:15])
-
-ALL_KEYWORDS = sorted(set(EXTERNAL_KEYWORDS) | set(LEARNED_KEYWORDS))
+RESULTS_DIR = Path(__file__).resolve().parent / "results"
 
 
-def extract_keyword_features(urls):
-    features = []
-    for url in urls:
-        normalized_url = url.lower()
-        features.append(
-            [
-                sum(normalized_url.count(keyword) for keyword in EXTERNAL_KEYWORDS),
-                sum(normalized_url.count(keyword) for keyword in LEARNED_KEYWORDS),
-                sum(keyword in normalized_url for keyword in ALL_KEYWORDS),
-            ]
-        )
-    return np.asarray(features)
+def split(df):
+    """Stratyfikowany podział 60% trening / 10% walidacja / 30% test."""
+    trainval, test = train_test_split(df, test_size=0.3, random_state=42, stratify=df["is_phishing"])
+    train, val = train_test_split(trainval, test_size=1 / 7, random_state=42, stratify=trainval["is_phishing"])
+    return train, val, test
 
 
-# Cechy strukturalne URL-i przygotowane wcześniej przez load_prepare_data.py.
-NUMERIC_COLUMNS = [
-    "url_length", "num_dots", "num_hyphens", "num_at", "num_digits", "has_https", "has_ip",
-]
-
-X_num_train = np.column_stack(
-    [df_train[NUMERIC_COLUMNS].to_numpy(), extract_keyword_features(X_text_train)]
-)
-X_num_val = np.column_stack(
-    [df_val[NUMERIC_COLUMNS].to_numpy(), extract_keyword_features(X_text_val)]
-)
-X_num_test = np.column_stack(
-    [df_test[NUMERIC_COLUMNS].to_numpy(), extract_keyword_features(X_text_test)]
-)
-
-scaler = MinMaxScaler()
-vectorizer = TfidfVectorizer(analyzer='char', ngram_range=(2, 4), max_features=5000)
-
-# TF-IDF i skalowanie są dopasowywane tylko na treningu; walidacja i test używają transform.
-X_train = hstack(
-    [
-        vectorizer.fit_transform(X_text_train),
-        csr_matrix(scaler.fit_transform(X_num_train)),
-    ]
-).tocsr()
-X_val = hstack(
-    [
-        vectorizer.transform(X_text_val),
-        csr_matrix(np.clip(scaler.transform(X_num_val), 0, 1)),
-    ]
-).tocsr()
-X_test = hstack(
-    [
-        vectorizer.transform(X_text_test),
-        csr_matrix(np.clip(scaler.transform(X_num_test), 0, 1)),
-    ]
-).tocsr()
-
-# Trenowanie modeli i predykcje na zbiorach walidacyjnym oraz testowym.
-nb_model = MultinomialNB()
-nb_model.fit(X_train, y_train)
-y_pred_nb_test = nb_model.predict(X_test)
-y_pred_nb_val = nb_model.predict(X_val)
-
-svm_model = LinearSVC(random_state=42, max_iter=10000, dual=False)
-svm_model.fit(X_train, y_train)
-y_pred_svm_test = svm_model.predict(X_test)
-y_pred_svm_val = svm_model.predict(X_val)
+def metrics(y, pred):
+    y, pred = np.asarray(y), np.asarray(pred)
+    tp, fp = int(((pred == 1) & (y == 1)).sum()), int(((pred == 1) & (y == 0)).sum())
+    fn, tn = int(((pred == 0) & (y == 1)).sum()), int(((pred == 0) & (y == 0)).sum())
+    return {"f1": 2 * tp / max(2 * tp + fp + fn, 1), "fpr": fp / max(fp + tn, 1),
+            "precision": tp / max(tp + fp, 1), "recall": tp / max(tp + fn, 1),
+            "tn": tn, "fp": fp, "fn": fn, "tp": tp}
 
 
-# Raport metryk
-def print_metrics(y_true, y_pred, model_name, dataset_name):
-    f1 = f1_score(y_true, y_pred, zero_division=0)
-    cm = confusion_matrix(y_true, y_pred, labels=[0, 1])
-    tn, fp, fn, tp = cm.ravel()
-    fpr = fp / (fp + tn) if (fp + tn) > 0 else 0
-
-    print(f"Model: {model_name} | Zbiór: {dataset_name}")
-    print(f"F1 Score: {f1:.4f}")
-    print(f"False Positive Rate (FPR): {fpr:.4f}")
-    print("Raport klasyfikacji:")
-    print(classification_report(y_true, y_pred, zero_division=0))
+def report(name, m):
+    ok = "TAK" if m["f1"] > 0.92 and m["fpr"] < 0.02 else "NIE"
+    print(f"{name:32s} F1={m['f1']:.4f}  FPR={m['fpr']:.4f}  precision={m['precision']:.4f}  "
+          f"recall={m['recall']:.4f}  kryterium: {ok}")
 
 
-print_metrics(y_val, y_pred_nb_val, "Naive Bayes", "Walidacyjny (10%)")
-print_metrics(y_val, y_pred_svm_val, "SVC", "Walidacyjny (10%)")
-print_metrics(y_test, y_pred_nb_test, "Naive Bayes", "Testowy (30%)")
-print_metrics(y_test, y_pred_svm_test, "SVC", "Testowy (30%)")
+def section(title):
+    print(f"\n{'=' * 90}\n{title}\n{'=' * 90}")
 
-# Osobny klasyfikator treści e-maili; zbiór URL-i pozostaje niezależny.
-email_df = load_and_preprocess_email_dataset()
-email_trainval, email_test = train_test_split(
-    email_df, test_size=0.30, random_state=42, stratify=email_df["is_phishing"]
-)
-email_train, email_val = train_test_split(
-    email_trainval,
-    test_size=1 / 7,
-    random_state=42,
-    stratify=email_trainval["is_phishing"],
-)
 
-print(
-    f"E-maile — Train: {len(email_train)/len(email_df):.1%} | "
-    f"Val: {len(email_val)/len(email_df):.1%} | Test: {len(email_test)/len(email_df):.1%}"
-)
+def train_and_test(X_train, X_val, X_test, train, val, test, prefix):
+    """Stroi NB i LinearSVC na walidacji; zwraca {nazwa: (model, próg, predykcje na teście)} i metryki."""
+    models, results = {}, {}
+    for name, grid in [("Naive Bayes", NB_GRID), ("LinearSVC", SVM_GRID)]:
+        model, threshold = tune(grid, X_train, train["is_phishing"], X_val, val["is_phishing"], name)
+        pred = predict(model, threshold, X_test)
+        models[name], results[name] = (model, threshold, pred), metrics(test["is_phishing"], pred)
+    for name, m in results.items():
+        report(f"{prefix} test | {name}", m)
+    return models, results
 
-email_vectorizer = TfidfVectorizer(
-    analyzer="word",
-    ngram_range=(1, 2),
-    max_features=20000,
-    min_df=2,
-    stop_words="english",
-    sublinear_tf=True,
-)
-X_email_train = email_vectorizer.fit_transform(email_train["email_text"])
-X_email_val = email_vectorizer.transform(email_val["email_text"])
-X_email_test = email_vectorizer.transform(email_test["email_text"])
-y_email_train = email_train["is_phishing"].to_numpy()
-y_email_val = email_val["is_phishing"].to_numpy()
-y_email_test = email_test["is_phishing"].to_numpy()
 
-email_nb_model = MultinomialNB()
-email_nb_model.fit(X_email_train, y_email_train)
-y_email_nb_val = email_nb_model.predict(X_email_val)
-y_email_nb_test = email_nb_model.predict(X_email_test)
+def url_experiment():
+    section("1. URL-e — taruntiwarihp/phishing-site-urls")
+    train, val, test = split(load_urls())
+    print(f"URL-i: trening {len(train)}, walidacja {len(val)}, test {len(test)}")
+    features = UrlFeatures().fit(train["text"])
+    X_train, X_val, X_test = (features.transform(d["text"]) for d in (train, val, test))
+    models, results = train_and_test(X_train, X_val, X_test, train, val, test, "URL")
 
-email_svm_model = LinearSVC(random_state=42, max_iter=10000, dual=False)
-email_svm_model.fit(X_email_train, y_email_train)
-y_email_svm_val = email_svm_model.predict(X_email_val)
-y_email_svm_test = email_svm_model.predict(X_email_test)
+    print("\nAtaki z generatora — odsetek oznaczonych jako phishing (legalne = fałszywe alarmy):")
+    synthetic = generate_dataset(4000, seed=43)
+    X_syn = features.transform(synthetic["url"])
+    for name, (model, threshold, _) in models.items():
+        synthetic[name] = predict(model, threshold, X_syn)
+    by_technique = synthetic.groupby(["is_phishing", "technique"])[list(models)].mean()
+    print(by_technique.round(3).to_string())
 
-print_metrics(y_email_val, y_email_nb_val, "Naive Bayes", "E-maile — walidacyjny (10%)")
-print_metrics(y_email_val, y_email_svm_val, "SVC", "E-maile — walidacyjny (10%)")
-print_metrics(y_email_test, y_email_nb_test, "Naive Bayes", "E-maile — testowy (30%)")
-print_metrics(y_email_test, y_email_svm_test, "SVC", "E-maile — testowy (30%)")
+    parts = {"features": features, "model": models["LinearSVC"][0], "X_val": X_val, "y_val": val["is_phishing"]}
+    confusion = {f"URL — {n}": (test["is_phishing"], m[2]) for n, m in models.items()}
+    return {"test": results, "threat_model": by_technique.reset_index().to_dict("records")}, parts, confusion
 
-test_confusion_matrices = [
-    ("URL — Naive Bayes", confusion_matrix(y_test, y_pred_nb_test, labels=[0, 1])),
-    ("URL — SVC", confusion_matrix(y_test, y_pred_svm_test, labels=[0, 1])),
-    ("E-mail — Naive Bayes", confusion_matrix(y_email_test, y_email_nb_test, labels=[0, 1])),
-    ("E-mail — SVC", confusion_matrix(y_email_test, y_email_svm_test, labels=[0, 1])),
-]
 
-fig, axes = plt.subplots(2, 2, figsize=(12, 11), constrained_layout=True)
-fig.suptitle("Macierze pomyłek — zbiory testowe", fontsize=16, fontweight="bold")
-for ax, (title, cm) in zip(axes.flat, test_confusion_matrices):
-    ax.imshow(cm, cmap="Blues")
-    ax.set(
-        title=title,
-        xticks=[0, 1],
-        yticks=[0, 1],
-        xticklabels=["Prawdziwy", "Phishing"],
-        yticklabels=["Prawdziwy", "Phishing"],
-        xlabel="Przewidziana klasa",
-        ylabel="Rzeczywista klasa",
-    )
-    ax.set_xticks(np.arange(-0.5, 2, 1), minor=True)
-    ax.set_yticks(np.arange(-0.5, 2, 1), minor=True)
-    ax.grid(which="minor", color="white", linestyle="-", linewidth=2)
-    ax.tick_params(which="minor", bottom=False, left=False)
+def good_word_attack(train, texts, n_words=30):
+    """Dokleja słowa najbardziej typowe dla legalnej poczty (Lowd & Meek 2005)."""
+    counts = CountVectorizer(stop_words="english", token_pattern=r"[a-z]{4,}", min_df=5)
+    X = counts.fit_transform(train["text"].str.lower())
+    y = train["is_phishing"].to_numpy()
+    legit, phish = (np.asarray(X[y == c].sum(axis=0)).ravel() + 1 for c in (0, 1))
+    ratio = np.log(legit / legit.sum()) - np.log(phish / phish.sum())
+    good = counts.get_feature_names_out()[np.argsort(-ratio)[:50]]
+    rng = random.Random(42)
+    return [t + "\n\n" + " ".join(rng.choice(good) for _ in range(n_words)) for t in texts]
 
-    max_value = cm.max()
-    for row in range(2):
-        for column in range(2):
-            outcome = [["TN", "FP"], ["FN", "TP"]][row][column]
-            value = cm[row, column]
-            percentage = value / cm.sum() * 100 if cm.sum() else 0
-            text_color = "white" if value > max_value / 2 else "#172554"
-            ax.text(
-                column,
-                row,
-                f"{outcome}\n{value:,}\n({percentage:.1f}%)",
-                ha="center",
-                va="center",
-                color=text_color,
-                fontsize=12,
-                fontweight="bold",
-            )
 
-    ax.set_aspect("equal")
+def email_experiment():
+    section("2. E-maile — subhajournal/phishingemails")
+    train, val, test = split(load_emails())
+    print(f"E-maile: trening {len(train)}, walidacja {len(val)}, test {len(test)}")
+    vec = email_vectorizer().fit(train["text"])
+    X_train, X_val, X_test = (vec.transform(d["text"]) for d in (train, val, test))
+    models, results = train_and_test(X_train, X_val, X_test, train, val, test, "E-mail")
+    model, threshold, _ = models["LinearSVC"]
+    parts = {"vec": vec, "model": model, "threshold": threshold, "train": train, "val": val, "test": test,
+             "X_train": X_train, "X_val": X_val}
+    confusion = {f"E-mail — {n}": (test["is_phishing"], m[2]) for n, m in models.items()}
+    return {"test": results}, parts, confusion
 
-plt.show()
+
+def gateway_experiment(url, email):
+    section("3. Bramka pocztowa — treść + linki w jednej decyzji")
+    gw = train_gateway(email["vec"], email["model"], email["X_train"], email["train"], email["X_val"], email["val"],
+                       url["features"], url["model"], url["X_val"], url["y_val"],
+                       augment_urls=generate_dataset(4000, seed=100))
+    w = gw.combiner.coef_[0]
+    print(f"Wagi: treść {w[0]:.2f}, najgorszy link {w[1]:.2f} | próg {gw.threshold:.3f}")
+
+    def text_only(texts):
+        return predict(email["model"], email["threshold"], email["vec"].transform(texts))
+
+    def worst_link(texts):
+        return np.array([max((p for _, p in l), default=0.0) for l in gw.links(texts)])
+
+    link_threshold = select_threshold(worst_link(email["val"]["text"]), email["val"]["is_phishing"])[0]
+    variants = {"tylko treść": text_only,
+                "tylko linki": lambda texts: (worst_link(texts) > link_threshold).astype(int),
+                "bramka": gw.predict}
+
+    test = email["test"]
+    results = {"weights": {"text": w[0], "link": w[1]}, "test": {}}
+    for name, variant in variants.items():
+        results["test"][name] = metrics(test["is_phishing"], variant(test["text"].tolist()))
+        report(f"E-mail test | {name}", results["test"][name])
+
+    # link z generatora doklejony do e-maili ze zbioru testowego (inny seed niż przy nauce wag)
+    synthetic = generate_dataset(2000, seed=7)
+    phishing_links = synthetic.loc[synthetic["is_phishing"] == 1, "url"].tolist()
+    bank_links = synthetic.loc[synthetic["technique"] == "real_bank", "url"].tolist()
+    legit = test.loc[test["is_phishing"] == 0, "text"].tolist()[:800]
+    attacked = good_word_attack(email["train"], test.loc[test["is_phishing"] == 1, "text"].tolist())
+
+    def add_link(texts, links):
+        return [f"{t}\n\n{links[i % len(links)]}" for i, t in enumerate(texts)]
+
+    scenarios = {
+        "legalny + link phishingowy (wykryć)": add_link(legit, phishing_links),
+        "good-word attack (wykryć)": attacked,
+        "good-word attack + link phishingowy (wykryć)": add_link(attacked, phishing_links),
+        "legalny + link prawdziwego banku (fałszywy alarm)": add_link(legit, bank_links),
+    }
+    table = pd.DataFrame({name: {s: variant(texts).mean() for s, texts in scenarios.items()}
+                          for name, variant in variants.items()})
+    print("\nScenariusze ataków — odsetek oznaczonych jako phishing:")
+    print(table.round(3).to_string())
+    results["scenarios"] = table.to_dict("index")
+
+    save_gateway(gw)
+    return results, {"Bramka (treść + linki)": (test["is_phishing"], gw.predict(test["text"].tolist()))}
+
+
+def plot(confusion, path):
+    fig, axes = plt.subplots(3, 2, figsize=(11, 15), constrained_layout=True)
+    for ax, (title, (y, pred)) in zip(axes.flat, confusion.items()):
+        ConfusionMatrixDisplay.from_predictions(y, pred, display_labels=["Legalny", "Phishing"],
+                                                cmap="Blues", values_format=",", ax=ax, colorbar=False)
+        ax.set_title(title)
+    for ax in axes.flat[len(confusion):]:
+        ax.axis("off")
+    fig.savefig(path, dpi=110)
+
+
+def main():
+    url_results, url_parts, confusion = url_experiment()
+    email_results, email_parts, email_confusion = email_experiment()
+    gateway_results, gateway_confusion = gateway_experiment(url_parts, email_parts)
+    confusion.update(email_confusion)
+    confusion.update(gateway_confusion)
+
+    RESULTS_DIR.mkdir(exist_ok=True)
+    results = {"urls": url_results, "emails": email_results, "gateway": gateway_results}
+    (RESULTS_DIR / "metrics.json").write_text(json.dumps(results, indent=2, ensure_ascii=False, default=float))
+    plot(confusion, RESULTS_DIR / "confusion_matrices.png")
+    print("\nZapisano results/metrics.json, results/confusion_matrices.png i models/gateway.joblib")
+
+
+if __name__ == "__main__":
+    main()
