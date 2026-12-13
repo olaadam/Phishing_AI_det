@@ -56,7 +56,7 @@ Test nie bierze udziału w żadnym wyborze.
 **4. Bramka** (`gateway.py`):
 
 ```
-e-mail ─► treść ─► model e-mail ─► p_treść ─────────────┐
+e-mail ─► treść ─► model e-mail ─► p_treść ────────────────┐
      └─► linki (regex) ─► model URL ─► p najgorszego linku ┴─► regresja logistyczna ─► p > próg ? PHISHING
 ```
 
