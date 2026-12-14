@@ -23,20 +23,26 @@ REPO = Path(__file__).resolve().parent.parent
 
 @pytest.mark.parametrize("seed", range(5))
 @pytest.mark.parametrize("max_fpr", [0.0, 0.05, 0.2])
-def test_select_threshold_matches_brute_force(seed, max_fpr):
+@pytest.mark.parametrize("objective", ["f1", "recall"])
+def test_select_threshold_matches_brute_force(seed, max_fpr, objective):
     rng = np.random.default_rng(seed)
     y = rng.integers(0, 2, 300)
     s = np.round(y + rng.normal(0, 1, 300), 1)  # zaokrąglenie daje remisy wyników
-    threshold, f1, fpr = select_threshold(s, y, max_fpr)
+    threshold, value, fpr = select_threshold(s, y, max_fpr, objective)
 
-    def f1_fpr(t):
+    def value_fpr(t):
         pred = s > t
         tp, fp = (pred & (y == 1)).sum(), (pred & (y == 0)).sum()
-        return 2 * tp / (tp + fp + y.sum()), fp / (y == 0).sum()
+        v = 2 * tp / (tp + fp + y.sum()) if objective == "f1" else tp / y.sum()
+        return v, fp / (y == 0).sum()
 
-    best = max((f for f, r in map(f1_fpr, np.r_[np.unique(s) - 1e-9, s.max()]) if r <= max_fpr), default=0)
-    assert f1 == pytest.approx(best)
-    assert f1_fpr(threshold) == pytest.approx((f1, fpr))
+    candidates = [value_fpr(t) for t in np.r_[np.unique(s) - 1e-9, s.max()]]
+    best = max((v for v, r in candidates if r <= max_fpr), default=0)
+    assert value == pytest.approx(best)
+    assert value_fpr(threshold)[0] == pytest.approx(value)
+    if value > 0:  # przy remisie kryterium wybierany jest próg z najmniejszym FPR
+        assert fpr == pytest.approx(min(r for v, r in candidates if r <= max_fpr and v == pytest.approx(best)))
+    assert value_fpr(threshold)[1] == pytest.approx(fpr)
     assert fpr <= max_fpr
 
 

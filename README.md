@@ -19,7 +19,7 @@ Projekt 3: *Phishing and Malicious URL Detection Using TF-IDF and Naive Bayes*.
 | `synthetic_urls.py` | Generator ataków z threat modelu (8 technik podszywania się pod banki) i legalnych URL-i. |
 | `main.py` | Etap 4: trenuje i ocenia wszystko, zapisuje `results/` i `models/gateway.joblib`. |
 | `demo.py` | Ręczne testowanie bramki w terminalu. |
-| `tests/test_project.py` | 20 testów (bez internetu i prawdziwych danych). |
+| `tests/test_project.py` | 35 testów (bez internetu i prawdziwych danych). |
 
 ## Uruchomienie
 
@@ -50,7 +50,12 @@ Schemat (`http://`) jest usuwany, bo w zbiorze treningowym prawie go nie ma.
 E-maile: TF-IDF na słowach i parach słów.
 
 **3. Modele.** `MultinomialNB` (`alpha` ∈ 0.01…1) i `LinearSVC` (`C` ∈ 0.1…3). Dla każdej wartości
-na walidacji wybierany jest próg, który daje najwyższe F1 przy FPR ≤ 1,5% (zapas do 2%).
+na walidacji wybierany jest próg przy FPR ≤ 1,5% (zapas do 2%):
+* e-maile: próg z najwyższym F1;
+* URL-e: próg z najwyższym recall, czyli pełne wykorzystanie budżetu FPR. Przepuszczony link jest
+  groźniejszy niż fałszywy alarm: to −654 przepuszczonych URL-i (1566 → 912) za +1060 fałszywych
+  alarmów i F1 niższe o 0.005.
+
 Test nie bierze udziału w żadnym wyborze.
 
 **4. Bramka** (`gateway.py`):
@@ -61,11 +66,13 @@ e-mail ─► treść ─► model e-mail ─► p_treść ───────
 ```
 
 * Wyniki SVM są zamieniane na prawdopodobieństwa (Platt scaling na walidacji).
-* Regresja logistyczna uczy się wag (wyszło: treść 0.61, link 0.67). Do nauki bierze wyniki
-  treści *out-of-fold* (model treści zna swój trening na pamięć) oraz legalne e-maile z doklejonym
-  linkiem z generatora (phishingowym → 1, legalnym → 0). Bez tego bramka ignorowała linki, bo w tym
-  korpusie linki w phishingu to zwykłe strony spamowe, a legalne e-maile mają ich więcej
-  (stopki list mailingowych).
+* Regresja logistyczna uczy się wag (wyszło: treść 0.66, link 0.60). Do nauki bierze:
+  * wyniki treści *out-of-fold* (model treści zna swój trening na pamięć);
+  * legalne e-maile z doklejonym linkiem z generatora (phishingowym → 1, legalnym → 0). Bez tego
+    bramka ignorowała linki, bo w tym korpusie linki w phishingu to zwykłe strony spamowe, a legalne
+    e-maile mają ich więcej (stopki list mailingowych);
+  * phishingowe e-maile z doklejonym losowym linkiem (→ 1), żeby niewinny link nie był „alibi”
+    dla phishingowej treści. Bez tego bramka zaniżała wagę treści i miała 131 FN zamiast 90.
 * Próg jest wybierany na walidacji jak w punkcie 3.
 
 **5. Demo** pokazuje werdykt, pewność bramki, ocenę treści, ocenę każdego linku i to, która część
@@ -84,31 +91,37 @@ WERDYKT: PHISHING
 
 | Zadanie | Model | F1 | FPR | Kryterium |
 |---|---|---|---|---|
-| URL (152 132) | Naive Bayes (`alpha=0.01`) | 0.9449 | 1.02% | ✅ |
-| URL | LinearSVC (`C=1`) | **0.9667** | **0.58%** | ✅ |
+| URL (152 132) | Naive Bayes (`alpha=0.01`) | 0.9439 | 1.46% | ✅ |
+| URL | LinearSVC (`C=1`), recall 97.3% | **0.9616** | 1.48% | ✅ |
 | E-mail (5254) | Naive Bayes (`alpha=0.3`) | 0.9756 | 0.97% | ✅ |
 | E-mail | LinearSVC (`C=1`) | 0.9812 | 1.34% | ✅ |
-| E-mail | **bramka (treść + linki)** | 0.9529 | 1.52% | ✅ |
+| E-mail | **bramka (treść + linki)**, recall 95.4% | 0.9669 | 1.15% | ✅ |
 | E-mail | tylko linki (model URL) | 0.008 | 0.36% | ❌ |
 
-**Ataki z generatora na model URL (LinearSVC):** wykrywa 97–100% każdej techniki (typosquat,
+**Ataki z generatora na model URL (LinearSVC):** wykrywa 99–100% każdej techniki (typosquat,
 homoglif, subdomena, combosquat, IP, `@`, darmowy hosting, open redirect). Oznacza jednak też
-**79% prawdziwych stron banków** ze ścieżkami typu `/logowanie`, bo w danych treningowych prawie
-nie ma legalnych polskich URL-i bankowych.
+**91% prawdziwych stron banków** ze ścieżkami typu `/logowanie` i 32% losowych legalnych URL-i z
+generatora, bo w danych treningowych prawie nie ma legalnych polskich URL-i bankowych. Próg nastawiony
+na recall podniósł te odsetki (z 79% i 20%).
 
 **Scenariusze ataków na bramkę** (odsetek oznaczonych jako phishing):
 
 | Scenariusz | Tylko treść | Bramka |
 |---|---|---|
-| legalny e-mail + link phishingowy (powinien być wykryty) | 2.2% | **59.5%** |
-| good-word attack: doklejone „legalne” słowa (powinien być wykryty) | 39.6% | 23.7% |
-| good-word attack + link phishingowy (powinien być wykryty) | 40.5% | **84.7%** |
-| legalny e-mail + link prawdziwego banku (fałszywy alarm) | 1.8% | 10.4% |
+| legalny e-mail + link phishingowy (powinien być wykryty) | 2.2% | **49.9%** |
+| good-word attack: doklejone „legalne” słowa (powinien być wykryty) | 39.6% | 27.1% |
+| good-word attack + link phishingowy (powinien być wykryty) | 40.5% | **81.9%** |
+| legalny e-mail + link prawdziwego banku (fałszywy alarm) | 1.8% | 9.1% |
 
 **Wnioski:**
 * Kryterium jest spełnione dla obu modeli i dla bramki.
-* Na zwykłym teście bramka ma F1 trochę niższe niż sama treść (0.953 vs 0.981). Na atakach z threat
-  modelu jest wyraźnie lepsza: sama treść przepuszcza 98% e-maili z niewinną treścią i złośliwym linkiem.
+* Na zwykłym teście bramka ma F1 trochę niższe niż sama treść (0.967 vs 0.981; 90 vs 30 FN). Na atakach
+  z threat modelu jest wyraźnie lepsza: sama treść przepuszcza 98% e-maili z niewinną treścią i złośliwym linkiem.
+* Kompromis bramki: regresja liniowa na dwóch liczbach nie wyrazi reguły „mocna treść wystarcza, a niewinny
+  link niczego nie odejmuje”. Augmentacja phishingu zmniejszyła FN (131 → 90) i FP (50 → 38), ale wykrywanie
+  ataku samym linkiem spadło z 59.5% do 49.9%.
+* Większości przepuszczonych URL-i nie da się wykryć z samego napisu (same domeny, przejęte zwykłe strony,
+  część to prawdopodobnie błędne etykiety). Pomogłyby cechy spoza URL-a: wiek domeny, reputacja, treść strony.
 * Słabości:
   * doklejanie „legalnych” słów (good-word attack) mocno obniża wykrywalność;
   * fałszywe alarmy na prawdziwych bankach. W praktyce rozwiązuje je allowlista zaufanych domen;
@@ -121,7 +134,7 @@ nie ma legalnych polskich URL-i bankowych.
 ## Testy
 
 `tests/test_project.py`:
-* wybór progu porównany z przeglądem wszystkich progów (15 przypadków);
+* wybór progu (F1 i recall) porównany z przeglądem wszystkich progów (30 przypadków);
 * cechy URL-a (schemat bez wpływu, IP w hoście vs numer wersji w ścieżce, host po `@`);
 * czyszczenie danych (duplikaty, sprzeczne i brakujące etykiety);
 * wyciąganie linków i wczytywanie e-maili w demo;

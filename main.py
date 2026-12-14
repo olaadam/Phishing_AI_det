@@ -55,11 +55,11 @@ def section(title):
     print(f"\n{'=' * 90}\n{title}\n{'=' * 90}")
 
 
-def train_and_test(X_train, X_val, X_test, train, val, test, prefix):
-    """Stroi NB i LinearSVC na walidacji; zwraca {nazwa: (model, próg, predykcje na teście)} i metryki."""
+def train_and_test(X_train, X_val, X_test, train, val, test, prefix, objective="f1"):
+    """Stroi NB i LinearSVC na walidacji (kryterium progu: `objective`); zwraca {nazwa: (model, próg, predykcje na teście)} i metryki."""
     models, results = {}, {}
     for name, grid in [("Naive Bayes", NB_GRID), ("LinearSVC", SVM_GRID)]:
-        model, threshold = tune(grid, X_train, train["is_phishing"], X_val, val["is_phishing"], name)
+        model, threshold = tune(grid, X_train, train["is_phishing"], X_val, val["is_phishing"], name, objective)
         pred = predict(model, threshold, X_test)
         models[name], results[name] = (model, threshold, pred), metrics(test["is_phishing"], pred)
     for name, m in results.items():
@@ -73,7 +73,8 @@ def url_experiment():
     print(f"URL-i: trening {len(train)}, walidacja {len(val)}, test {len(test)}")
     features = UrlFeatures().fit(train["text"])
     X_train, X_val, X_test = (features.transform(d["text"]) for d in (train, val, test))
-    models, results = train_and_test(X_train, X_val, X_test, train, val, test, "URL")
+    # próg URL: najwyższy recall przy FPR <= MAX_FPR (przepuszczony link jest groźniejszy niż fałszywy alarm)
+    models, results = train_and_test(X_train, X_val, X_test, train, val, test, "URL", objective="recall")
 
     print("\nAtaki z generatora — odsetek oznaczonych jako phishing (legalne = fałszywe alarmy):")
     synthetic = generate_dataset(4000, seed=43)

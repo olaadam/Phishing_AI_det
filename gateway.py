@@ -5,6 +5,9 @@ prawdopodobieństwa, a regresja logistyczna uczy się, ile waży każdy z nich.
 W korpusie e-maili linki w phishingu to głównie zwykłe strony spamowe, więc
 do nauki wag dokładamy legalne e-maile z doklejonym linkiem z generatora
 (phishingowym -> 1, legalnym -> 0). Bez tego bramka ignorowałaby linki.
+Dokładamy też phishingowe e-maile z losowym linkiem z generatora (-> 1), żeby
+niewinny link nie działał jak alibi dla phishingowej treści. Bez tego bramka
+zaniżała wagę treści i przepuszczała ~4 razy więcej phishingu niż sam model treści.
 """
 
 import re
@@ -93,12 +96,16 @@ def train_gateway(email_vec, email_model, X_train, train, X_val, val,
     oof = cross_val_predict(clone(email_model), X_train, y, cv=5, method="decision_function")
     p_text = gw.text_cal.predict_proba(np.c_[oof])[:, 1]
 
-    legit = np.random.default_rng(0).choice(np.flatnonzero(y == 0), min(len(augment_urls), (y == 0).sum()), replace=False)
-    links = augment_urls.sample(len(legit), random_state=0)
-    aug_texts = [f"{texts[i]}\n\n{u}" for i, u in zip(legit, links["url"])]
-
-    X = np.r_[gw.features(p_text, gw.links(texts)), gw.features(p_text[legit], gw.links(aug_texts))]
-    gw.combiner = LogisticRegression().fit(X, np.r_[y, links["is_phishing"]])
+    rng = np.random.default_rng(0)
+    X, labels = [gw.features(p_text, gw.links(texts))], [y]
+    # legalna treść + link: etykieta = etykieta linku; phishingowa treść + dowolny link: nadal phishing
+    for cls, seed in ((0, 0), (1, 1)):
+        chosen = rng.choice(np.flatnonzero(y == cls), min(len(augment_urls), (y == cls).sum()), replace=False)
+        links = augment_urls.sample(len(chosen), random_state=seed)
+        aug_texts = [f"{texts[i]}\n\n{u}" for i, u in zip(chosen, links["url"])]
+        X.append(gw.features(p_text[chosen], gw.links(aug_texts)))
+        labels.append(links["is_phishing"].to_numpy() if cls == 0 else np.ones(len(chosen), dtype=int))
+    gw.combiner = LogisticRegression().fit(np.vstack(X), np.concatenate(labels))
     gw.threshold = select_threshold(gw.probability(val["text"]), val["is_phishing"])[0]
     return gw
 

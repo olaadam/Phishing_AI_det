@@ -2,62 +2,62 @@
   "urls": {
     "test": {
       "Naive Bayes": {
-        "f1": 0.9448601050142051,
-        "fpr": 0.010223213906964512,
-        "precision": 0.963447188011891,
-        "recall": 0.926976622012083,
-        "tn": 116664,
-        "fp": 1205,
-        "fn": 2502,
-        "tp": 31761
+        "f1": 0.9439112441665933,
+        "fpr": 0.014583987307943564,
+        "precision": 0.949260603913929,
+        "recall": 0.9386218369669906,
+        "tn": 116150,
+        "fp": 1719,
+        "fn": 2103,
+        "tp": 32160
       },
       "LinearSVC": {
-        "f1": 0.966666173927183,
-        "fpr": 0.00584547251609838,
-        "precision": 0.9793626070808124,
-        "recall": 0.9542947202521671,
-        "tn": 117180,
-        "fp": 689,
-        "fn": 1566,
-        "tp": 32697
+        "f1": 0.9616366074131741,
+        "fpr": 0.014838507156249734,
+        "precision": 0.9501709401709402,
+        "recall": 0.973382365817354,
+        "tn": 116120,
+        "fp": 1749,
+        "fn": 912,
+        "tp": 33351
       }
     },
     "threat_model": [
       {
         "is_phishing": 0,
         "technique": "faker_generic",
-        "Naive Bayes": 0.1497175141242938,
-        "LinearSVC": 0.19868173258003766
+        "Naive Bayes": 0.16760828625235405,
+        "LinearSVC": 0.3154425612052731
       },
       {
         "is_phishing": 0,
         "technique": "real_bank",
-        "Naive Bayes": 0.7121535181236673,
-        "LinearSVC": 0.7846481876332623
+        "Naive Bayes": 0.7377398720682303,
+        "LinearSVC": 0.9093816631130064
       },
       {
         "is_phishing": 1,
         "technique": "at_sign",
         "Naive Bayes": 0.996,
-        "LinearSVC": 0.996
+        "LinearSVC": 1.0
       },
       {
         "is_phishing": 1,
         "technique": "combosquat",
         "Naive Bayes": 0.996,
-        "LinearSVC": 0.992
+        "LinearSVC": 0.996
       },
       {
         "is_phishing": 1,
         "technique": "free_hosting",
-        "Naive Bayes": 0.944,
-        "LinearSVC": 0.972
+        "Naive Bayes": 0.956,
+        "LinearSVC": 0.988
       },
       {
         "is_phishing": 1,
         "technique": "homoglyph",
-        "Naive Bayes": 0.984,
-        "LinearSVC": 0.984
+        "Naive Bayes": 0.992,
+        "LinearSVC": 0.992
       },
       {
         "is_phishing": 1,
@@ -74,14 +74,14 @@
       {
         "is_phishing": 1,
         "technique": "subdomain_abuse",
-        "Naive Bayes": 0.988,
+        "Naive Bayes": 0.992,
         "LinearSVC": 0.996
       },
       {
         "is_phishing": 1,
         "technique": "typosquat",
         "Naive Bayes": 0.996,
-        "LinearSVC": 0.984
+        "LinearSVC": 0.996
       }
     ]
   },
@@ -111,8 +111,8 @@
   },
   "gateway": {
     "weights": {
-      "text": 0.6134171172835514,
-      "link": 0.6674471855189564
+      "text": 0.6583494689753481,
+      "link": 0.5957777148822127
     },
     "test": {
       "tylko treść": {
@@ -136,36 +136,36 @@
         "tp": 8
       },
       "bramka": {
-        "f1": 0.9528768549856809,
-        "fpr": 0.015183723048891588,
-        "precision": 0.973404255319149,
-        "recall": 0.9331973482916879,
-        "tn": 3243,
-        "fp": 50,
-        "fn": 131,
-        "tp": 1830
+        "f1": 0.9669250645994832,
+        "fpr": 0.011539629517157608,
+        "precision": 0.9800942902042954,
+        "recall": 0.954105048444671,
+        "tn": 3255,
+        "fp": 38,
+        "fn": 90,
+        "tp": 1871
       }
     },
     "scenarios": {
       "legalny + link phishingowy (wykryć)": {
         "tylko treść": 0.0225,
         "tylko linki": 0.48,
-        "bramka": 0.595
+        "bramka": 0.49875
       },
       "good-word attack (wykryć)": {
         "tylko treść": 0.3957164711881693,
         "tylko linki": 0.00407955124936257,
-        "bramka": 0.23661397246302907
+        "bramka": 0.2712901580826109
       },
       "good-word attack + link phishingowy (wykryć)": {
         "tylko treść": 0.40540540540540543,
         "tylko linki": 0.4890362060173381,
-        "bramka": 0.8470168281489037
+        "bramka": 0.8194798572157063
       },
       "legalny + link prawdziwego banku (fałszywy alarm)": {
         "tylko treść": 0.0175,
         "tylko linki": 0.0375,
-        "bramka": 0.10375
+        "bramka": 0.09125
       }
     }
   }
