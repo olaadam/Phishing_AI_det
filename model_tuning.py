@@ -49,12 +49,15 @@ def select_threshold(s, y, max_fpr=MAX_FPR, objective="f1"):
 
 
 def tune(grid, X_train, y_train, X_val, y_val, name="", objective="f1"):
-    """Zwraca (model, próg) z najwyższą wartością `objective` na walidacji."""
+    # Zwraca (model, próg)
     best = None
-    for model in grid:
+    for model in grid:  # dla kazdej wartosci alpha / C 
+        # uczenie na treningu 
         model = clone(model).fit(X_train, y_train)
+        # najlepszy próg na walidacji
         threshold, value, fpr = select_threshold(scores(model, X_val), y_val, objective=objective)
         print(f"  {name} {model}: walidacja {objective}={value:.4f} FPR={fpr:.4f}")
+        # zapamietaj najlepsza wersje 
         if best is None or value > best[0]:
             best = (value, model, threshold)
     return best[1], best[2]

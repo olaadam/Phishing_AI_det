@@ -6,8 +6,7 @@ W korpusie e-maili linki w phishingu to głównie zwykłe strony spamowe, więc
 do nauki wag dokładamy legalne e-maile z doklejonym linkiem z generatora
 (phishingowym -> 1, legalnym -> 0). Bez tego bramka ignorowałaby linki.
 Dokładamy też phishingowe e-maile z losowym linkiem z generatora (-> 1), żeby
-niewinny link nie działał jak alibi dla phishingowej treści. Bez tego bramka
-zaniżała wagę treści i przepuszczała ~4 razy więcej phishingu niż sam model treści.
+niewinny link nie działał jak alibi dla phishingowej treści.
 """
 
 import re

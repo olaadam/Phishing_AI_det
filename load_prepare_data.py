@@ -11,7 +11,7 @@ RAW_DIR = Path(__file__).resolve().parent / "data" / "raw"
 URL_DATASET = ("taruntiwarihp/phishing-site-urls", RAW_DIR / "phishing_site_urls.csv")
 EMAIL_DATASET = ("subhajournal/phishingemails", RAW_DIR / "phishing_emails.csv")
 
-
+# Pobiera plik z Kaggle, gdy nie ma go lokalnie
 def _raw_csv(kaggle_id, path):
     if not path.exists():
         import kagglehub
@@ -20,13 +20,8 @@ def _raw_csv(kaggle_id, path):
         shutil.copy(source, path)
     return pd.read_csv(path)
 
-
+# Usuwa puste teksty, nieznane etykiety, duplikaty i obiekty z dwiema różnymi etykietami.
 def clean(texts, labels, key):
-    """Usuwa puste teksty, nieznane etykiety, duplikaty i obiekty z dwiema różnymi etykietami.
-
-    `key` normalizuje tekst przed porównaniem, żeby np. "HTTP://a.com" i "a.com"
-    nie trafiły jednocześnie do treningu i testu.
-    """
     df = pd.DataFrame({"text": texts.astype(str).str.strip(), "is_phishing": labels})
     df = df[(df["text"] != "") & df["is_phishing"].notna()]
     k = df["text"].map(key)

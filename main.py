@@ -72,8 +72,9 @@ def url_experiment():
     train, val, test = split(load_urls())
     print(f"URL-i: trening {len(train)}, walidacja {len(val)}, test {len(test)}")
     features = UrlFeatures().fit(train["text"])
+    # zamienia text na liczby 
     X_train, X_val, X_test = (features.transform(d["text"]) for d in (train, val, test))
-    # próg URL: najwyższy recall przy FPR <= MAX_FPR (przepuszczony link jest groźniejszy niż fałszywy alarm)
+    # próg URL: najwyższy recall przy FPR <= MAX_FPR 
     models, results = train_and_test(X_train, X_val, X_test, train, val, test, "URL", objective="recall")
 
     print("\nAtaki z generatora — odsetek oznaczonych jako phishing (legalne = fałszywe alarmy):")

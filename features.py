@@ -16,7 +16,7 @@ IPV4 = re.compile(r"^\d{1,3}(\.\d{1,3}){3}$")
 
 
 def normalize_url(url):
-    # W zbiorze treningowym URL-e prawie nigdy nie mają schematu, więc usuwamy go zawsze.
+    # Usuwamy schemat
     return re.sub(r"^[a-z][a-z0-9+.-]*://", "", str(url).strip().lower())
 
 
@@ -41,10 +41,13 @@ def url_stats(urls):
 class UrlFeatures:
     def fit(self, urls):
         texts = [normalize_url(u) for u in urls]
+        # N-gramy znakowe 1-5
         self.chars = TfidfVectorizer(analyzer="char", ngram_range=(1, 5), max_features=200_000,
                                      min_df=3, sublinear_tf=True).fit(texts)
+        # Słowa i pary słów
         self.words = TfidfVectorizer(token_pattern=r"[a-z0-9]+", ngram_range=(1, 2), max_features=200_000,
                                      min_df=2, sublinear_tf=True).fit(texts)
+        # Cechy strukturalne
         self.scaler = MinMaxScaler().fit(url_stats(urls))
         return self
 
